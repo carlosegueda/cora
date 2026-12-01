@@ -4,6 +4,8 @@
 // Los puntos los calcula el cliente (necesita los contornos de los países); el servidor
 // comprueba que estén dentro de lo posible.
 import { query, mutation } from './_generated/server';
+import type { MutationCtx, QueryCtx } from './_generated/server';
+import type { Doc } from './_generated/dataModel';
 import { ConvexError, v } from 'convex/values';
 import { DAILY_COUNTRIES } from './dailyCountries';
 import { findPlayer, upsertPlayer } from './players';
@@ -64,6 +66,44 @@ export function countriesForDay(day: string): string[] {
   return order.slice(slot * PER_DAY, slot * PER_DAY + PER_DAY);
 }
 
+// Lo que se devuelve de un intento ya gastado: si terminó, su resultado y su puesto en la tabla
+// del día; si se abandonó, solo que no terminó
+async function playedResult(ctx: QueryCtx | MutationCtx, attempt: Doc<'dailyAttempts'>) {
+  const day = attempt.day;
+  if (!attempt.finished) return { status: 'played' as const, day, finished: false as const };
+  const position = (await dailyRanking.indexOfDoc(ctx, attempt)) + 1;
+  const total = await dailyRanking.count(ctx, { namespace: day });
+  return {
+    status: 'played' as const,
+    day,
+    finished: true as const,
+    score: attempt.score ?? 0,
+    points: attempt.points ?? 0,
+    timeMs: attempt.timeMs ?? 0,
+    position,
+    total,
+    // Para repasar el intento: los países del día y qué pasó con cada uno
+    countries: countriesForDay(day),
+    rounds: attempt.rounds ?? null,
+  };
+}
+
+// El intento de este jugador en un día, sin gastarlo (null si aún no lo ha jugado): para ver
+// sus resultados de hoy y de los días anteriores
+export const mine = query({
+  args: { token: v.string(), day: v.string() },
+  handler: async (ctx, { token, day }) => {
+    if (!isDayKey(day)) throw new ConvexError('Día no válido');
+    const player = await findPlayer(ctx, token);
+    if (!player) return null;
+    const attempt = await ctx.db
+      .query('dailyAttempts')
+      .withIndex('by_day_and_player', (q) => q.eq('day', day).eq('playerId', player._id))
+      .unique();
+    return attempt ? await playedResult(ctx, attempt) : null;
+  },
+});
+
 // Empieza el intento de un día: hoy, o un día anterior del histórico (`day`). Si el jugador ya
 // jugó (o empezó y abandonó) ese día, no deja repetir y devuelve su resultado. Si no, crea el
 // intento y devuelve los países del día. Los intentos de días anteriores entran en la tabla de
@@ -92,24 +132,7 @@ export const start = mutation({
       .withIndex('by_day_and_player', (q) => q.eq('day', day).eq('playerId', player._id))
       .unique();
 
-    if (existing) {
-      if (!existing.finished) return { status: 'played' as const, day, finished: false as const };
-      const position = (await dailyRanking.indexOfDoc(ctx, existing)) + 1;
-      const total = await dailyRanking.count(ctx, { namespace: day });
-      return {
-        status: 'played' as const,
-        day,
-        finished: true as const,
-        score: existing.score ?? 0,
-        points: existing.points ?? 0,
-        timeMs: existing.timeMs ?? 0,
-        position,
-        total,
-        // Para repasar el intento: los países del día y qué pasó con cada uno
-        countries: countriesForDay(day),
-        rounds: existing.rounds ?? null,
-      };
-    }
+    if (existing) return await playedResult(ctx, existing);
 
     const country = args.country && /^[A-Z]{2}$/.test(args.country) ? args.country : null;
     const attemptId = await ctx.db.insert('dailyAttempts', {

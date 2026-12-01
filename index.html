@@ -56,7 +56,14 @@
       <div class="sheet">
         <button data-action="menu" class="back" data-i18n="menu.back">← Menu</button>
         <h2 class="title" data-i18n="menu.play">Play</h2>
+        <!-- Moverse por los días: el de hoy y los anteriores -->
+        <div class="board-day daily-nav">
+          <button type="button" data-action="daily-day-prev" data-i18n-attr="aria-label:board.prevDay;title:board.prevDay">‹</button>
+          <span class="daily-nav-label"></span>
+          <button type="button" data-action="daily-day-next" data-i18n-attr="aria-label:board.nextDay;title:board.nextDay">›</button>
+        </div>
         <p id="daily-info-text" class="info-text"></p>
+        <button data-action="daily-play-view" id="daily-info-play" class="primary" hidden></button>
         <button data-action="daily-board-day" id="daily-info-board" class="ghost" data-i18n="daily.seeToday">See today's leaderboard</button>
       </div>
     </section>
@@ -372,6 +379,12 @@
     <section id="screen-results" class="screen" hidden>
       <div class="sheet">
         <h2 class="title" id="results-difficulty"></h2>
+        <!-- Diario: moverse por los días (resultados de hoy y de los anteriores) -->
+        <div id="results-day" class="board-day daily-nav" hidden>
+          <button type="button" data-action="daily-day-prev" data-i18n-attr="aria-label:board.prevDay;title:board.prevDay">‹</button>
+          <span class="daily-nav-label"></span>
+          <button type="button" data-action="daily-day-next" data-i18n-attr="aria-label:board.nextDay;title:board.nextDay">›</button>
+        </div>
         <div class="score">
           <span class="score-value"><strong id="results-score"></strong><span id="results-total"></span></span>
           <span class="score-time"><span class="k" id="results-time-k"></span><span id="results-time"></span></span>

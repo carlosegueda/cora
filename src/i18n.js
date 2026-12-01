@@ -123,6 +123,8 @@ const STRINGS = {
     'daily.loadError': "Couldn't load",
     'daily.nobodyDay': 'Nobody played that day',
     'daily.archive': 'Past days',
+    'daily.notPlayed': "You haven't played today yet",
+    'daily.notPlayedDay': "You haven't played this day",
     'daily.seeDay': "See that day's leaderboard",
     'daily.playedDay': ({ points, score, time, position, total }) =>
       `You already played this day · ${points} pts (${score} hits in ${time}) · #${position} of ${total}`,
@@ -391,6 +393,8 @@ const STRINGS = {
     'daily.loadError': 'No se pudo cargar',
     'daily.nobodyDay': 'Nadie jugó ese día',
     'daily.archive': 'Días anteriores',
+    'daily.notPlayed': 'Aún no has jugado hoy',
+    'daily.notPlayedDay': 'Aún no has jugado este día',
     'daily.seeDay': 'Ver la tabla de ese día',
     'daily.playedDay': ({ points, score, time, position, total }) =>
       `Ya jugaste este día · ${points} pts (${score} aciertos en ${time}) · puesto ${position} de ${total}`,
@@ -659,6 +663,8 @@ const STRINGS = {
     'daily.loadError': 'Não foi possível carregar',
     'daily.nobodyDay': 'Ninguém jogou nesse dia',
     'daily.archive': 'Dias anteriores',
+    'daily.notPlayed': 'Você ainda não jogou hoje',
+    'daily.notPlayedDay': 'Você ainda não jogou este dia',
     'daily.seeDay': 'Ver a tabela desse dia',
     'daily.playedDay': ({ points, score, time, position, total }) =>
       `Você já jogou este dia · ${points} pts (${score} acertos em ${time}) · ${position}º de ${total}`,

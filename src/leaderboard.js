@@ -231,6 +231,18 @@ export function watchDailyPlayed(day, onChange) {
   });
 }
 
+// El intento de este jugador en un día, sin gastarlo: { status: 'played', ... } (igual que
+// startDaily), null si aún no lo ha jugado o undefined si no se pudo cargar
+export async function fetchDailyMine(day) {
+  if (!client) return undefined;
+  try {
+    return await client.query(api.daily.mine, { token: playerToken(), day });
+  } catch (err) {
+    console.warn('No se pudo cargar el intento del Diario:', err);
+    return undefined;
+  }
+}
+
 // Primer día con partidas del Diario ('AAAA-MM-DD'), o null si no hay o no se pudo cargar
 export async function fetchDailyFirstDay() {
   if (!client) return null;

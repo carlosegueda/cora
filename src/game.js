@@ -26,6 +26,7 @@ import {
   watchDaily,
   watchDailyPlayed,
   fetchDailyFirstDay,
+  fetchDailyMine,
   dailyDay,
   DAILY_RESET_OFFSET_MS,
 } from './leaderboard.js';
@@ -643,11 +644,9 @@ export function createGame(globe) {
     globe.setAutoRotate(true);
 
     const record = saveRecord();
-    // Diario del histórico: con la fecha del día que se jugó
-    $('results-difficulty').textContent =
-      isDaily() && rules.pastDay
-        ? `${labelOf(rules)} · ${formatDay(rules.pastDay, { day: 'numeric', month: 'short', year: 'numeric' })}`
-        : labelOf(rules);
+    $('results-difficulty').textContent = labelOf(rules);
+    // Diario: desde el resultado se puede pasar a los días anteriores
+    $('results-day').hidden = !isDaily();
     if (hudMode() === 'complete') {
       // Jugar: lo que importa es el tiempo en completarlos todos; al lado, los fallos
       $('results-score').textContent = formatTime(elapsedMs);
@@ -1137,8 +1136,12 @@ export function createGame(globe) {
     return li;
   };
 
-  function showDailyInfo(text) {
+  // `canPlay`: ese día aún no se ha jugado; se ofrece el botón para jugarlo
+  function showDailyInfo(text, canPlay = false) {
     dailyInfoText.textContent = text;
+    const play = $('daily-info-play');
+    play.hidden = !canPlay;
+    if (canPlay) setI18n(play, dailyViewDay ? 'daily.playDay' : 'daily.playToday');
     showScreen('dailyInfo');
   }
 
@@ -1152,15 +1155,69 @@ export function createGame(globe) {
     for (const id of ['daily-info-board', 'results-daily-board']) {
       setI18n($(id), dailyViewDay ? 'daily.seeDay' : 'daily.seeToday');
     }
+    renderDailyNav();
+    // Hasta dónde se puede retroceder
+    fetchDailyFirstDay().then((first) => {
+      if (!first) return;
+      board.firstDay = first;
+      renderDailyNav();
+    });
   }
 
-  // Jugar el día que se ve en la tabla del Diario (pide el nombre si aún no hay)
-  function playBoardDay() {
-    const day = boardDay();
+  // Flechas de día del aviso y del resultado del Diario: fecha y hasta dónde se puede ir
+  function renderDailyNav() {
+    const today = dailyDay();
+    const day = dailyViewDay ?? today;
+    const date = formatDay(day, { day: 'numeric', month: 'long', year: 'numeric' });
+    for (const nav of document.querySelectorAll('.daily-nav')) {
+      nav.querySelector('.daily-nav-label').textContent = day === today ? `${t('board.today')} · ${date}` : date;
+      nav.querySelector('[data-action="daily-day-prev"]').disabled = !board.firstDay || day <= board.firstDay;
+      nav.querySelector('[data-action="daily-day-next"]').disabled = day === today;
+    }
+  }
+
+  // Abre un día del Diario sin gastar el intento: si ya lo jugó, su resultado; si no, el
+  // aviso con el botón para jugarlo. Desde ahí, las flechas llevan a los demás días.
+  let dailyViewRequest = 0;
+  async function openDailyDay(day = null) {
+    setDailyViewDay(day);
+    const past = dailyViewDay !== null;
+    const request = ++dailyViewRequest;
+    state = 'menu';
+    resetGlobe();
+    globe.setAutoRotate(true);
+    if (!leaderboardAvailable) return showDailyInfo(t('daily.unavailable'));
+    showDailyInfo(t('daily.loading'));
+    const res = await fetchDailyMine(dailyViewDay ?? dailyDay());
+    if (request !== dailyViewRequest || screen !== 'dailyInfo') return; // salió o cambió de día
+    if (res === undefined) return showDailyInfo(t('daily.loadError'));
+    if (res === null) return showDailyInfo(t(past ? 'daily.notPlayedDay' : 'daily.notPlayed'), true);
+    showDailyPlayed(res, past);
+  }
+
+  // Jugar un día del Diario desde su tabla o su aviso (pide el nombre si aún no hay)
+  function playDailyDay(day) {
     difficultyMode = 'daily';
     dailyPendingDay = day < dailyDay() ? day : null;
     if (getPlayerName().length >= 2) startDailyFlow(dailyPendingDay);
     else askName();
+  }
+
+  // Intento ya gastado: su resultado completo (los intentos antiguos, sin detalle país a
+  // país, solo el resumen)
+  function showDailyPlayed(res, past) {
+    if (res.finished && res.rounds?.length) return showDailyReview(res);
+    return showDailyInfo(
+      res.finished
+        ? t(past ? 'daily.playedDay' : 'daily.played', {
+            points: res.points,
+            score: res.score,
+            time: formatTime(res.timeMs),
+            position: res.position,
+            total: res.total,
+          })
+        : t(past ? 'daily.usedAttemptDay' : 'daily.usedAttempt')
+    );
   }
 
   // `day`: un día anterior del histórico; sin él, el de hoy
@@ -1172,22 +1229,7 @@ export function createGame(globe) {
     const res = await startDaily(dailyViewDay);
     if (screen !== 'dailyInfo') return; // salió mientras cargaba
     if (res.status === 'error') return showDailyInfo(t('daily.startError'));
-    if (res.status === 'played') {
-      // Ya jugó ese día: se le enseña su resultado completo (los intentos antiguos, sin detalle
-      // país a país, solo el resumen)
-      if (res.finished && res.rounds?.length) return showDailyReview(res);
-      return showDailyInfo(
-        res.finished
-          ? t(past ? 'daily.playedDay' : 'daily.played', {
-              points: res.points,
-              score: res.score,
-              time: formatTime(res.timeMs),
-              position: res.position,
-              total: res.total,
-            })
-          : t(past ? 'daily.usedAttemptDay' : 'daily.usedAttempt')
-      );
-    }
+    if (res.status === 'played') return showDailyPlayed(res, past);
     startGame(dailyRules(res.countries, res.attemptId, settings.language, dailyViewDay));
   }
 
@@ -1249,8 +1291,9 @@ export function createGame(globe) {
   const dailyButtonLabel = $('menu-daily-label');
   const dailyPlayed = { day: null, played: false, stop: null };
   function updateDailyButton() {
+    // Ya jugado: el botón sigue activo y abre los resultados de hoy (y de ahí, los anteriores)
     const played = dailyPlayed.played && dailyPlayed.day === dailyDay();
-    dailyButton.disabled = played;
+    dailyButton.classList.toggle('is-played', played);
     if (!played) {
       dailyButtonLabel.textContent = t('menu.play');
       return;
@@ -1335,7 +1378,11 @@ export function createGame(globe) {
     }
     if (!action) return;
     sound.play('click');
-    if (action === 'play' || action === 'survival' || action === 'daily') {
+    if (action === 'daily' && dailyPlayed.played && dailyPlayed.day === dailyDay()) openDailyDay();
+    else if (action === 'daily-day-prev' || action === 'daily-day-next') {
+      openDailyDay(shiftDay(dailyViewDay ?? dailyDay(), action === 'daily-day-prev' ? -1 : 1));
+    } else if (action === 'daily-play-view') playDailyDay(dailyViewDay ?? dailyDay());
+    else if (action === 'play' || action === 'survival' || action === 'daily') {
       difficultyMode = action === 'play' ? 'classic' : action;
       dailyPendingDay = null;
       askName();
@@ -1353,7 +1400,7 @@ export function createGame(globe) {
     else if (action === 'daily-board') openBoard('daily');
     else if (action === 'daily-board-day') openBoard('daily', dailyViewDay);
     else if (action === 'daily-archive') openBoard('daily', shiftDay(dailyDay(), -1));
-    else if (action === 'daily-play-day') playBoardDay();
+    else if (action === 'daily-play-day') playDailyDay(boardDay());
   });
 
   // --- Teclado ---

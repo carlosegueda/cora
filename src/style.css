@@ -361,7 +361,8 @@ button:disabled {
   cursor: default;
 }
 
-.menu-item:disabled .menu-label {
+.menu-item:disabled .menu-label,
+.menu-item.is-played .menu-label {
   font-variant-numeric: tabular-nums;
 }
 
@@ -2704,4 +2705,13 @@ button.ch-suggestion:hover {
 #ch-ready[hidden],
 #ch-start[hidden] {
   display: none;
+}
+
+/* Diario: flechas de día en el aviso y en el resultado; botón para jugar el día que se ve */
+.daily-nav {
+  margin-bottom: 16px;
+}
+
+#daily-info-play {
+  margin-bottom: 10px;
 }
