@@ -41,7 +41,10 @@
       <aside id="daily-card" class="daily-card" hidden>
         <div class="daily-head">
           <span class="field-label" data-i18n="daily.today">Today</span>
-          <button data-action="daily-board" class="link-button" data-i18n="daily.seeAll">See all</button>
+          <span class="daily-links">
+            <button data-action="daily-archive" class="link-button" data-i18n="daily.archive">Past days</button>
+            <button data-action="daily-board" class="link-button" data-i18n="daily.seeAll">See all</button>
+          </span>
         </div>
         <ol id="daily-top" class="daily-list"></ol>
         <p id="daily-empty" class="daily-empty"></p>
@@ -54,7 +57,7 @@
         <button data-action="menu" class="back" data-i18n="menu.back">← Menu</button>
         <h2 class="title" data-i18n="menu.play">Play</h2>
         <p id="daily-info-text" class="info-text"></p>
-        <button data-action="daily-board" class="ghost" data-i18n="daily.seeToday">See today's leaderboard</button>
+        <button data-action="daily-board-day" id="daily-info-board" class="ghost" data-i18n="daily.seeToday">See today's leaderboard</button>
       </div>
     </section>
 
@@ -110,6 +113,8 @@
           <span id="board-day-label"></span>
           <button id="board-day-next" type="button" data-i18n-attr="aria-label:board.nextDay;title:board.nextDay">›</button>
         </div>
+        <!-- Diario: jugar el día que se ve (o repasar el intento, si ya se jugó) -->
+        <button id="board-day-play" type="button" data-action="daily-play-day" class="ghost board-day-play" hidden></button>
         <div id="board-podium" class="podium"></div>
         <div id="board-table" class="board-table">
           <div class="board-cols">
@@ -377,7 +382,7 @@
         <div id="results-flags" hidden></div>
         <div class="actions">
           <button data-action="replay" id="results-replay" class="primary" data-i18n="results.replay">Play again</button>
-          <button data-action="daily-board" id="results-daily-board" class="primary" hidden data-i18n="daily.seeToday">See today's leaderboard</button>
+          <button data-action="daily-board-day" id="results-daily-board" class="primary" hidden data-i18n="daily.seeToday">See today's leaderboard</button>
           <button data-action="menu" class="ghost" data-i18n="results.menu">Menu</button>
         </div>
       </div>

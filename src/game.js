@@ -200,9 +200,11 @@ function survivalRules(d) {
 
 // Reglas del Diario: los estados del día en el orden que da el servidor (los mismos para
 // todos), un intento por país, nombre y bandera en el idioma del jugador, sin fronteras
-function dailyRules(order, attemptId, language) {
+// (pastDay: día del histórico que se juega, 'AAAA-MM-DD'; null = el de hoy)
+function dailyRules(order, attemptId, language, pastDay = null) {
   return {
     mode: 'daily',
+    pastDay,
     fixedOrder: order, // códigos ISO3
     attemptId,
     pool: (c) => order.includes(c.iso3),
@@ -350,6 +352,11 @@ export function createGame(globe) {
   const current = () => queue[0];
   const isSurvival = () => rules?.mode === 'survival';
   const isDaily = () => rules?.mode === 'daily';
+  // Cambia el texto traducible de un elemento (se mantiene al cambiar de idioma)
+  const setI18n = (node, key) => {
+    node.dataset.i18n = key;
+    node.textContent = t(key);
+  };
   // Cómo se lleva la partida: reloj de supervivencia, completar todos (Jugar) o rondas fijas
   const hudMode = () => (isSurvival() ? 'survival' : rules?.requeue ? 'complete' : 'rounds');
   const failsCount = () => answers.filter((a) => !a.correct).length;
@@ -445,6 +452,7 @@ export function createGame(globe) {
     }[hudMode()];
     [hudKeys.round.textContent, hudKeys.score.textContent, hudKeys.time.textContent] = labels;
     pauseNote.hidden = !isDaily();
+    setI18n(pauseNote, rules.pastDay ? 'pause.dailyNoteDay' : 'pause.dailyNote');
     hint.hidden = true;
     roundTimer.hidden = true;
     feedback.replaceChildren();
@@ -635,7 +643,11 @@ export function createGame(globe) {
     globe.setAutoRotate(true);
 
     const record = saveRecord();
-    $('results-difficulty').textContent = labelOf(rules);
+    // Diario del histórico: con la fecha del día que se jugó
+    $('results-difficulty').textContent =
+      isDaily() && rules.pastDay
+        ? `${labelOf(rules)} · ${formatDay(rules.pastDay, { day: 'numeric', month: 'short', year: 'numeric' })}`
+        : labelOf(rules);
     if (hudMode() === 'complete') {
       // Jugar: lo que importa es el tiempo en completarlos todos; al lado, los fallos
       $('results-score').textContent = formatTime(elapsedMs);
@@ -661,7 +673,7 @@ export function createGame(globe) {
     $('results-daily-board').hidden = !isDaily();
     if (review) {
       $('results-rank').hidden = false;
-      $('results-rank').textContent = t('daily.position', review);
+      $('results-rank').textContent = t(rules.pastDay ? 'daily.positionDay' : 'daily.position', review);
     } else if (isDaily()) sendDaily();
     else sendToLeaderboard();
 
@@ -846,7 +858,7 @@ export function createGame(globe) {
     setPlayerName(nameInput.value);
     sound.play('click');
     if (difficultyMode === 'daily') {
-      startDailyFlow();
+      startDailyFlow(dailyPendingDay);
       return;
     }
     renderDifficulties();
@@ -868,7 +880,7 @@ export function createGame(globe) {
   const MINIGAME_BOARDS = ['flags', 'map', 'capitals'];
   const isMinigameBoard = () => MINIGAME_BOARDS.includes(board.mode);
   // day: día del Diario que se está viendo (null = hoy); firstDay: primer día con partidas
-  const board = { mode: 'daily', difficulty: 'facil', day: null, firstDay: null, stop: null };
+  const board = { mode: 'daily', difficulty: 'facil', day: null, firstDay: null, stop: null, stopPlayed: null };
   const shiftDay = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
   // El día que se ve en la tabla del Diario (nunca posterior a hoy)
   const boardDay = () => (board.day && board.day < dailyDay() ? board.day : dailyDay());
@@ -904,6 +916,8 @@ export function createGame(globe) {
   function stopBoard() {
     board.stop?.();
     board.stop = null;
+    board.stopPlayed?.();
+    board.stopPlayed = null;
   }
 
   // Lo que se muestra de cada fila según la tabla: [columna principal, columna secundaria]
@@ -919,6 +933,13 @@ export function createGame(globe) {
       clasico: () => [formatTime(row.timeMs), String(row.fails ?? 0)],
       supervivencia: () => [`${row.score}/${row.total}`, formatTime(row.timeMs)],
     })[board.mode]?.() ?? [formatTime(row.timeMs), String(row.skips ?? 0)];
+
+  // Diario: marca de los intentos jugados después de su día (desde el histórico)
+  const lateTag = () => {
+    const tag = el('span', 'late-tag', t('board.late'));
+    tag.title = t('board.lateTitle');
+    return tag;
+  };
 
   // Podio con los tres primeros (en pantalla: 2.º, 1.º, 3.º) y tabla con el resto
   function renderBoard(rows) {
@@ -945,6 +966,7 @@ export function createGame(globe) {
           el('span', 'podium-main', main),
           el('span', 'podium-extra', extra)
         );
+        if (row.late) card.append(lateTag());
         if (row.name === me) card.append(el('span', 'you-tag', t('board.you')));
         return card;
       })
@@ -959,6 +981,7 @@ export function createGame(globe) {
         const player = el('span', 'board-player');
         player.append(countryFlag(row.country), el('span', 'board-name', row.name));
         if (row.name === me) player.append(el('span', 'you-tag', t('board.you')));
+        if (row.late) player.append(lateTag());
         li.append(el('span', 'board-rank', String(i + 4)), player, el('span', 'board-main', main), el('span', 'board-extra', extra));
         return li;
       })
@@ -986,6 +1009,16 @@ export function createGame(globe) {
       $('board-day-label').textContent = isToday ? `${t('board.today')} · ${date}` : date;
       $('board-day-prev').disabled = !board.firstDay || day <= board.firstDay;
       $('board-day-next').disabled = isToday;
+    }
+    // Diario: jugar el día que se está viendo (o repasar el intento, si ya lo jugó). Dentro de
+    // una sala de Desafío no se ofrece: empezar una partida sería salir de la sala.
+    const play = $('board-day-play');
+    play.hidden = !daily || !leaderboardAvailable || Boolean(challenge?.inRoom());
+    if (!play.hidden) {
+      const label = (played) =>
+        setI18n(play, played ? 'daily.viewResult' : isToday ? 'daily.playToday' : 'daily.playDay');
+      label(false);
+      board.stopPlayed = watchDailyPlayed(day, label);
     }
     if (!leaderboardAvailable) {
       boardStatus.textContent = t('board.unavailable');
@@ -1016,22 +1049,25 @@ export function createGame(globe) {
         : watchLeaderboard(board.mode, board.difficulty, onRows);
   }
 
-  // `mode` (opcional) abre directamente una pestaña (una clave de BOARD_MODES)
-  function openBoard(mode) {
+  // `mode` (opcional) abre directamente una pestaña (una clave de BOARD_MODES); `day`
+  // (opcional) abre el Diario en ese día en vez de en hoy
+  function openBoard(mode, day = null) {
     if (mode) {
       board.mode = mode;
       setupBoard();
     }
-    board.day = null; // siempre se abre en hoy
+    board.day = day;
     showScreen('leaderboard');
     loadBoard();
     // Hasta dónde se puede retroceder en el Diario
     fetchDailyFirstDay().then((first) => {
       if (!first) return;
       board.firstDay = first;
-      if (screen === 'leaderboard' && board.mode === 'daily') {
-        $('board-day-prev').disabled = boardDay() <= first;
-      }
+      if (screen !== 'leaderboard' || board.mode !== 'daily') return;
+      if (boardDay() < first) {
+        board.day = first;
+        loadBoard();
+      } else $('board-day-prev').disabled = boardDay() <= first;
     });
   }
 
@@ -1106,29 +1142,53 @@ export function createGame(globe) {
     showScreen('dailyInfo');
   }
 
-  async function startDailyFlow() {
+  // Día del Diario que se está jugando o repasando (null = hoy): a su tabla llevan los botones
+  // "Ver la tabla" del aviso y del resultado
+  let dailyViewDay = null;
+  // Día elegido en el histórico mientras se pide el nombre (null = hoy)
+  let dailyPendingDay = null;
+  function setDailyViewDay(day) {
+    dailyViewDay = day && day < dailyDay() ? day : null;
+    for (const id of ['daily-info-board', 'results-daily-board']) {
+      setI18n($(id), dailyViewDay ? 'daily.seeDay' : 'daily.seeToday');
+    }
+  }
+
+  // Jugar el día que se ve en la tabla del Diario (pide el nombre si aún no hay)
+  function playBoardDay() {
+    const day = boardDay();
+    difficultyMode = 'daily';
+    dailyPendingDay = day < dailyDay() ? day : null;
+    if (getPlayerName().length >= 2) startDailyFlow(dailyPendingDay);
+    else askName();
+  }
+
+  // `day`: un día anterior del histórico; sin él, el de hoy
+  async function startDailyFlow(day = null) {
+    setDailyViewDay(day);
+    const past = dailyViewDay !== null;
     if (!leaderboardAvailable) return showDailyInfo(t('daily.unavailable'));
     showDailyInfo(t('daily.loading'));
-    const res = await startDaily();
+    const res = await startDaily(dailyViewDay);
     if (screen !== 'dailyInfo') return; // salió mientras cargaba
     if (res.status === 'error') return showDailyInfo(t('daily.startError'));
     if (res.status === 'played') {
-      // Ya jugó hoy: se le enseña su resultado completo (los intentos antiguos, sin detalle
+      // Ya jugó ese día: se le enseña su resultado completo (los intentos antiguos, sin detalle
       // país a país, solo el resumen)
       if (res.finished && res.rounds?.length) return showDailyReview(res);
       return showDailyInfo(
         res.finished
-          ? t('daily.played', {
+          ? t(past ? 'daily.playedDay' : 'daily.played', {
               points: res.points,
               score: res.score,
               time: formatTime(res.timeMs),
               position: res.position,
               total: res.total,
             })
-          : t('daily.usedAttempt')
+          : t(past ? 'daily.usedAttemptDay' : 'daily.usedAttempt')
       );
     }
-    startGame(dailyRules(res.countries, res.attemptId, settings.language));
+    startGame(dailyRules(res.countries, res.attemptId, settings.language, dailyViewDay));
   }
 
   // Repaso del intento de hoy: la misma pantalla de resultado que al terminar, reconstruida
@@ -1137,7 +1197,7 @@ export function createGame(globe) {
     const countries = await globe.countriesReady;
     if (screen !== 'dailyInfo') return; // salió mientras cargaba
     const byIso3 = new Map(countries.map((c) => [c.iso3, c]));
-    rules = dailyRules(res.countries, null, settings.language);
+    rules = dailyRules(res.countries, null, settings.language, dailyViewDay);
     answers = res.rounds
       .map((r) => ({
         country: byIso3.get(r.iso3),
@@ -1172,7 +1232,9 @@ export function createGame(globe) {
     const sentRules = rules;
     const result = await finishDaily(rules.attemptId, score, points, elapsedMs, dailyRounds());
     if (state !== 'results' || rules !== sentRules) return;
-    rank.textContent = result ? t('daily.position', result) : t('daily.saveError');
+    rank.textContent = result
+      ? t(sentRules.pastDay ? 'daily.positionDay' : 'daily.position', result)
+      : t('daily.saveError');
   }
 
   // Top 5 del día en el menú principal (se actualiza solo)
@@ -1275,6 +1337,7 @@ export function createGame(globe) {
     sound.play('click');
     if (action === 'play' || action === 'survival' || action === 'daily') {
       difficultyMode = action === 'play' ? 'classic' : action;
+      dailyPendingDay = null;
       askName();
     }
     else if (action === 'settings' || action === 'leaderboard') toggleOverlay(action);
@@ -1288,6 +1351,9 @@ export function createGame(globe) {
     else if (action === 'resume') resume();
     else if (action === 'replay' && !isDaily()) startGame(rules);
     else if (action === 'daily-board') openBoard('daily');
+    else if (action === 'daily-board-day') openBoard('daily', dailyViewDay);
+    else if (action === 'daily-archive') openBoard('daily', shiftDay(dailyDay(), -1));
+    else if (action === 'daily-play-day') playBoardDay();
   });
 
   // --- Teclado ---

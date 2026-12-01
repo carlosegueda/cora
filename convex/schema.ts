@@ -62,7 +62,7 @@ export default defineSchema({
     .index('by_mode_and_difficulty_and_rank', ['mode', 'difficulty', 'rank'])
     .index('by_player_and_mode_and_difficulty', ['playerId', 'mode', 'difficulty']),
 
-  // Reto diario (Jugar): un intento por jugador y día (cambia a las 00:00 de UTC−6). Se crea al empezar, así abandonar
+  // Reto diario (Jugar): un intento por jugador y día (cambia a las 00:00 de UTC−6; los días anteriores se pueden jugar después desde el histórico). Se crea al empezar, así abandonar
   // también gasta el intento; al terminar se guardan puntos, aciertos, tiempo y orden.
   dailyAttempts: defineTable({
     day: v.string(), // 'AAAA-MM-DD' (día del Diario, en UTC−6)
@@ -76,6 +76,7 @@ export default defineSchema({
     timeMs: v.optional(v.number()),
     rank: v.optional(v.number()),
     rounds: v.optional(v.array(dailyRound)), // detalle país a país (intentos antiguos no lo tienen)
+    late: v.optional(v.boolean()), // jugado desde el histórico, después de su día
   })
     .index('by_day_and_player', ['day', 'playerId'])
     .index('by_day_and_finished_and_rank', ['day', 'finished', 'rank']),

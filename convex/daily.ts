@@ -64,12 +64,28 @@ export function countriesForDay(day: string): string[] {
   return order.slice(slot * PER_DAY, slot * PER_DAY + PER_DAY);
 }
 
-// Empieza el intento de hoy. Si el jugador ya jugó (o empezó y abandonó) hoy, no deja repetir
-// y devuelve su resultado. Si no, crea el intento y devuelve los países del día.
+// Empieza el intento de un día: hoy, o un día anterior del histórico (`day`). Si el jugador ya
+// jugó (o empezó y abandonó) ese día, no deja repetir y devuelve su resultado. Si no, crea el
+// intento y devuelve los países del día. Los intentos de días anteriores entran en la tabla de
+// su día, marcados como `late` (jugados después).
 export const start = mutation({
-  args: { token: v.string(), name: v.string(), country: v.union(v.string(), v.null()) },
+  args: {
+    token: v.string(),
+    name: v.string(),
+    country: v.union(v.string(), v.null()),
+    day: v.optional(v.string()), // día del histórico; sin él, hoy
+  },
   handler: async (ctx, args) => {
-    const day = dayKey(Date.now());
+    const today = dayKey(Date.now());
+    const day = args.day ?? today;
+    if (day !== today) {
+      // El histórico va desde el primer día con partidas hasta ayer
+      if (!isDayKey(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`)) || day > today) {
+        throw new ConvexError('Día no válido');
+      }
+      const first = await ctx.db.query('dailyAttempts').withIndex('by_day_and_player').first();
+      if (!first || day < first.day) throw new ConvexError('Día no válido');
+    }
     const player = await upsertPlayer(ctx, args.token, args.name);
     const existing = await ctx.db
       .query('dailyAttempts')
@@ -103,6 +119,7 @@ export const start = mutation({
       country,
       startedAt: Date.now(),
       finished: false,
+      ...(day !== today ? { late: true } : {}),
     });
     return { status: 'started' as const, day, attemptId, countries: countriesForDay(day) };
   },
@@ -216,10 +233,11 @@ export const top = query({
       .withIndex('by_day_and_finished_and_rank', (q) => q.eq('day', day).eq('finished', true))
       .order('desc')
       .take(Math.min(limit ?? 5, 500));
-    return rows.map(({ _id, name, country, score, points, timeMs }) => ({
+    return rows.map(({ _id, name, country, score, points, timeMs, late }) => ({
       _id,
       name,
       country,
+      late: late ?? false, // jugado después de su día (histórico)
       score: score ?? 0,
       points: points ?? 0,
       timeMs: timeMs ?? 0,

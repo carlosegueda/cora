@@ -184,14 +184,20 @@ export function getPlayerCountry() {
   return countryPromise;
 }
 
-// Empieza el intento de hoy. Devuelve { status: 'started', attemptId, countries, day } o
-// { status: 'played', ... } si ya jugó hoy, o { status: 'error' } si no se pudo.
-export async function startDaily() {
+// Empieza el intento de hoy, o el de un día anterior del histórico (`day`). Devuelve
+// { status: 'started', attemptId, countries, day } o { status: 'played', ... } si ya jugó ese
+// día, o { status: 'error' } si no se pudo.
+export async function startDaily(day = null) {
   const name = getPlayerName();
   if (!client || name.length < 2) return { status: 'error' };
   try {
     const country = await getPlayerCountry();
-    return await client.mutation(api.daily.start, { token: playerToken(), name, country });
+    return await client.mutation(api.daily.start, {
+      token: playerToken(),
+      name,
+      country,
+      ...(day && day !== dailyDay() ? { day } : {}),
+    });
   } catch (err) {
     console.warn('No se pudo empezar el Diario:', err);
     return { status: 'error' };

@@ -772,6 +772,30 @@ button:disabled {
   display: none;
 }
 
+/* Diario: jugar el día que se ve */
+.board-day-play {
+  align-self: center;
+  margin-bottom: 12px;
+  padding: 9px 16px;
+  font-size: 14px;
+}
+
+.board-day-play[hidden] {
+  display: none;
+}
+
+/* Etiqueta de intento jugado después de su día (histórico) */
+.late-tag {
+  padding: 1px 7px;
+  border: 1px solid var(--faint);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: none;
+}
+
 .board-day button {
   width: 32px;
   height: 32px;
@@ -1084,6 +1108,11 @@ button:disabled {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
+}
+
+.daily-links {
+  display: flex;
+  gap: 14px;
 }
 
 .daily-head .field-label {
